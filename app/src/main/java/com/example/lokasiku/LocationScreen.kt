@@ -7,6 +7,7 @@ import android.location.Address
 import android.location.Geocoder
 import android.location.Location
 import android.os.Build
+import android.os.Looper
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -21,6 +22,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.google.android.gms.location.LocationCallback
+import com.google.android.gms.location.LocationRequest
+import com.google.android.gms.location.LocationResult
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.google.android.gms.tasks.CancellationTokenSource
@@ -40,8 +44,8 @@ fun LocationScreen(modifier: Modifier = Modifier) {
     // 2. State yang ditampilkan di UI
     var message by remember { mutableStateOf("Tekan tombol di bawah") }
     var currentLocation by remember { mutableStateOf<Location?>(null) }
-    var address by remember { mutableStateOf("-") }                      // ← BARU (Codelab 2)
-    // State Codelab 3 ditambahkan di sini
+    var address by remember { mutableStateOf("-") }
+    var isTracking by remember { mutableStateOf(false) }                 // ← BARU (Codelab 3)
 
     // 3. Launcher runtime permission, diminta sekali saat layar tampil
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -156,7 +160,53 @@ fun LocationScreen(modifier: Modifier = Modifier) {
         }
     }
 
-    // Fungsi Codelab 3 ditambahkan di sini
+    // ===== Codelab 3: Location Update =====
+
+    // 1. Konfigurasi: prioritas akurasi tinggi, interval 5 detik
+    val locationRequest = remember {
+        LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 5000L)
+            .setMinUpdateIntervalMillis(2000L)
+            .build()
+    }
+
+    // 2. Callback yang menerima setiap lokasi baru
+    val locationCallback = remember {
+        object : LocationCallback() {
+            override fun onLocationResult(result: LocationResult) {
+                val location = result.lastLocation ?: return
+                // Cukup ubah state Koordinat, UI otomatis diperbarui
+                currentLocation = location
+                message = "Update lokasi diterima"
+            }
+        }
+    }
+
+    // 3. Mulai menerima update lokasi
+    fun startLocationUpdates() {
+        if (!hasPermission()) {
+            message = "Izin lokasi belum diberikan"
+            return
+        }
+        fusedLocationClient.requestLocationUpdates(
+            locationRequest, locationCallback, Looper.getMainLooper()
+        )
+        isTracking = true
+        message = "Pelacakan dimulai"
+    }
+
+    // 4. Menghentikan update lokasi
+    fun stopLocationUpdates() {
+        fusedLocationClient.removeLocationUpdates(locationCallback)
+        isTracking = false
+        message = "Pelacakan dihentikan"
+    }
+
+    // 5. Hentikan update saat LocationScreen tidak tampil lagi
+    DisposableEffect(Unit) {
+        onDispose {
+            fusedLocationClient.removeLocationUpdates(locationCallback)
+        }
+    }
 
     // 8. Tampilan
     Column(
@@ -192,7 +242,20 @@ fun LocationScreen(modifier: Modifier = Modifier) {
             Text("Tampilkan Alamat")
         }
 
-        // Komponen Codelab 3 ditambahkan di sini
+        // ===== Codelab 3: Tombol Pelacakan =====
+        Button(
+            onClick = {
+                if (isTracking) stopLocationUpdates()
+                else startLocationUpdates()
+            },
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = if (isTracking) Color(0xFFD32F2F)
+                else MaterialTheme.colorScheme.primary
+            )
+        ) {
+            Text(if (isTracking) "Hentikan Pelacakan" else "Mulai Pelacakan")
+        }
     }
 }
 
