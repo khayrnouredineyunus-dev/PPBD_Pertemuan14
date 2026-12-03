@@ -3,7 +3,10 @@ package com.example.lokasiku
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.pm.PackageManager
+import android.location.Address
+import android.location.Geocoder
 import android.location.Location
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -21,6 +24,8 @@ import androidx.core.content.ContextCompat
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.google.android.gms.tasks.CancellationTokenSource
+import java.io.IOException
+import java.util.Locale
 
 @SuppressLint("MissingPermission")
 @Composable
@@ -35,7 +40,8 @@ fun LocationScreen(modifier: Modifier = Modifier) {
     // 2. State yang ditampilkan di UI
     var message by remember { mutableStateOf("Tekan tombol di bawah") }
     var currentLocation by remember { mutableStateOf<Location?>(null) }
-    // State Codelab 2 dan 3 ditambahkan di sini
+    var address by remember { mutableStateOf("-") }                      // ← BARU (Codelab 2)
+    // State Codelab 3 ditambahkan di sini
 
     // 3. Launcher runtime permission, diminta sekali saat layar tampil
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -97,7 +103,60 @@ fun LocationScreen(modifier: Modifier = Modifier) {
             .addOnFailureListener { e -> message = "Gagal: ${e.message}" }
     }
 
-    // Fungsi Codelab 2 dan 3 ditambahkan di sini
+    // ===== Codelab 2: Geocoder =====
+
+    // Menampilkan hasil Geocoder (dijalankan di main thread)
+    fun showAddress(result: Address?) {
+        address = result?.getAddressLine(0) ?: "-"
+        message = if (result != null) "Alamat ditemukan"
+        else "Alamat tidak ditemukan"
+    }
+
+    // Mengubah koordinat menjadi alamat dengan Geocoder
+    fun getAddress() {
+        val location = currentLocation
+        if (location == null) {
+            message = "Ambil lokasi terlebih dahulu"
+            return
+        }
+        if (!Geocoder.isPresent()) {
+            message = "Geocoder tidak tersedia"
+            return
+        }
+        message = "Mencari alamat..."
+        val geocoder = Geocoder(context, Locale.forLanguageTag("id-ID"))
+        val mainExecutor = ContextCompat.getMainExecutor(context)
+        val lat = location.latitude
+        val lng = location.longitude
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            // Android 13+ : API asynchronous dengan listener
+            val listener = object : Geocoder.GeocodeListener {
+                override fun onGeocode(addresses: MutableList<Address>) {
+                    val first = addresses.firstOrNull()
+                    mainExecutor.execute { showAddress(first) }
+                }
+
+                override fun onError(errorMessage: String?) {
+                    mainExecutor.execute { showAddress(null) }
+                }
+            }
+            geocoder.getFromLocation(lat, lng, 1, listener)
+        } else {
+            // Android 12 ke bawah : API synchronous di Thread terpisah
+            Thread {
+                val result = try {
+                    @Suppress("DEPRECATION")
+                    geocoder.getFromLocation(lat, lng, 1)?.firstOrNull()
+                } catch (e: IOException) {
+                    null
+                }
+                mainExecutor.execute { showAddress(result) }
+            }.start()
+        }
+    }
+
+    // Fungsi Codelab 3 ditambahkan di sini
 
     // 8. Tampilan
     Column(
@@ -124,7 +183,16 @@ fun LocationScreen(modifier: Modifier = Modifier) {
             Text("Ambil Lokasi Terakhir")
         }
 
-        // Komponen Codelab 2 dan 3 ditambahkan di sini
+        // ===== Codelab 2: Card Alamat =====
+        InfoCard(title = "Alamat", content = address)
+        OutlinedButton(
+            onClick = { getAddress() },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("Tampilkan Alamat")
+        }
+
+        // Komponen Codelab 3 ditambahkan di sini
     }
 }
 
